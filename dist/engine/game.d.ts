@@ -47,6 +47,7 @@ export interface GameState {
     removed: Card[];
     config: GameConfig;
     toggledThisTurn: Set<keyof RulesState>;
+    hasDiscardedThisTurn: boolean;
     turn: number;
 }
 export type Direction = "left" | "right";

@@ -24,6 +24,7 @@
       <button id="start">Start</button>
       <button id="end">End Turn</button>
       <span id="status" class="small"></span>
+      <span id="source" class="small"></span>
     </div>
 
     <div id="root"></div>
@@ -78,13 +79,21 @@
         root.innerHTML = '';
         const me = state.players.find(p => p.id === state.you);
         const others = state.players.filter(p => p.id !== state.you);
+        document.getElementById('source').textContent = `SOURCE: ${state.sourceCount} cards`;
 
         const youBox = document.createElement('div');
         youBox.className = 'you';
         youBox.innerHTML = '<h3>Your Hand</h3>';
         const hand = document.createElement('div');
         hand.className = 'hand';
-        me.hand.forEach(c => hand.appendChild(cardEl(c)));
+        me.hand.forEach(c => {
+          const el = cardEl(c);
+          if (c.effect) {
+            el.title = JSON.stringify(c.effect);
+            el.style.background = '#eef';
+          }
+          hand.appendChild(el);
+        });
         youBox.appendChild(hand);
 
         const controls = document.createElement('div');
@@ -92,12 +101,14 @@
         const leftDiscard = document.createElement('button');
         leftDiscard.textContent = 'Discard Left & Draw Right';
         leftDiscard.onclick = () => {
-          ws.send(JSON.stringify({ type: 'discard', params: { playerId: state.you, discardFrom: 'left', placeDrawn: 'right' } }));
+          const ramBlockId = pickRamBlock(state);
+          ws.send(JSON.stringify({ type: 'discard', params: { playerId: state.you, discardFrom: 'left', placeDrawn: 'right', ramBlockId } }));
         };
         const rightDiscard = document.createElement('button');
         rightDiscard.textContent = 'Discard Right & Draw Left';
         rightDiscard.onclick = () => {
-          ws.send(JSON.stringify({ type: 'discard', params: { playerId: state.you, discardFrom: 'right', placeDrawn: 'left' } }));
+          const ramBlockId = pickRamBlock(state);
+          ws.send(JSON.stringify({ type: 'discard', params: { playerId: state.you, discardFrom: 'right', placeDrawn: 'left', ramBlockId } }));
         };
         controls.appendChild(leftDiscard);
         controls.appendChild(rightDiscard);
@@ -130,6 +141,15 @@
           othersBox.appendChild(box);
         });
         root.appendChild(othersBox);
+      }
+
+      function pickRamBlock(state) {
+        if (!state.ramBlocks.length) return null;
+        if (state.ramBlocks.length === 1) return state.ramBlocks[0].id;
+        const choice = prompt('RAM block index (0..' + (state.ramBlocks.length - 1) + '):', '0');
+        const idx = Number(choice);
+        if (Number.isFinite(idx) && idx >= 0 && idx < state.ramBlocks.length) return state.ramBlocks[idx].id;
+        return state.ramBlocks[0].id;
       }
     </script>
   </body>

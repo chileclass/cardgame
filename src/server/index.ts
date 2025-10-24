@@ -48,12 +48,14 @@ interface GameStateForClient extends Omit<GameState, "players"> {
     hand: Array<{ id: string; bit: 0 | 1; effect?: any } | { id: string; bit: 0 | 1 }>; // effect only for self
     vault: string[]; // lengths as summary
   }>;
+  sourceCount: number;
 }
 
 function redact(state: GameState, you: string): GameStateForClient {
   return {
     ...state,
     you,
+    sourceCount: state.sourceDeck.length,
     players: state.players.map(p => ({
       id: p.id,
       name: p.name,
@@ -98,12 +100,12 @@ wss.on("connection", (ws) => {
         if (room.state) return; // already started
         const players = room.conns.map((c, i) => ({ id: c.playerId, name: `P${i + 1}` }));
         room.state = createGame(players);
-        broadcast(room, () => redact(room!.state!, playerId!));
+        broadcast(room, (pid) => redact(room!.state!, pid));
       } else if (msg.type === "discard") {
         if (!room?.state || !playerId) return;
         const res = applyDiscardAndEffect(room.state, { ...msg.params, playerId });
         if (!res.ok) return ws.send(JSON.stringify({ type: "error", error: res.error } satisfies ServerMsg));
-        broadcast(room, () => redact(room!.state!, playerId!));
+        broadcast(room, (pid) => redact(room!.state!, pid));
       } else if (msg.type === "end_turn") {
         if (!room?.state) return;
         nextPlayer(room.state);
@@ -112,7 +114,7 @@ wss.on("connection", (ws) => {
           const s = scores(room.state);
           console.log("Game over", s);
         }
-        broadcast(room, () => redact(room!.state!, playerId!));
+        broadcast(room, (pid) => redact(room!.state!, pid));
       }
     } catch (e: any) {
       ws.send(JSON.stringify({ type: "error", error: e?.message ?? String(e) } satisfies ServerMsg));

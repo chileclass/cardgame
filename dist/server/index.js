@@ -13,6 +13,7 @@ function redact(state, you) {
     return {
         ...state,
         you,
+        sourceCount: state.sourceDeck.length,
         players: state.players.map(p => ({
             id: p.id,
             name: p.name,
@@ -25,7 +26,8 @@ const app = (0, express_1.default)();
 const httpServer = (0, http_1.createServer)(app);
 const wss = new ws_1.WebSocketServer({ server: httpServer });
 const rooms = new Map();
-app.use(express_1.default.static(path_1.default.join(__dirname, "../../public")));
+// Serve static client from project root's public directory
+app.use(express_1.default.static(path_1.default.join(process.cwd(), "public")));
 app.get("/health", (_req, res) => res.json({ ok: true }));
 wss.on("connection", (ws) => {
     let room;

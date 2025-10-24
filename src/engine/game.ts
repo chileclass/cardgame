@@ -52,6 +52,8 @@ export interface GameState {
   config: GameConfig;
   // transient: used to track if a rule effect already toggled this turn
   toggledThisTurn: Set<keyof RulesState>;
+  // only one discard per turn is allowed
+  hasDiscardedThisTurn: boolean;
   // for audit/logging
   turn: number;
 }
@@ -148,6 +150,7 @@ export function createGame(players: { id: string; name: string; }[], deck?: Card
     removed: [],
     config: fullConfig,
     toggledThisTurn: new Set(),
+    hasDiscardedThisTurn: false,
     turn: 1,
   };
 
@@ -171,6 +174,7 @@ function getCurrentPlayer(state: GameState): Player {
 export function nextPlayer(state: GameState): void {
   state.currentPlayerIndex = (state.currentPlayerIndex + 1) % state.players.length;
   state.toggledThisTurn.clear();
+  state.hasDiscardedThisTurn = false;
   state.turn += 1;
 }
 
@@ -302,6 +306,9 @@ function applyNumeric(state: GameState, value: number): number {
 export function applyDiscardAndEffect(state: GameState, params: ApplyDiscardParams): ActionResult {
   const player = state.players.find(p => p.id === params.playerId);
   if (!player) return { ok: false, error: "Player not found" };
+  const current = getCurrentPlayer(state);
+  if (current.id !== player.id) return { ok: false, error: "Not your turn" };
+  if (state.hasDiscardedThisTurn) return { ok: false, error: "Already discarded this turn" };
   if (player.hand.length === 0) return { ok: false, error: "Hand empty" };
 
   const discarded = params.discardFrom === "left" ? player.hand.shift()! : player.hand.pop()!;
@@ -316,6 +323,7 @@ export function applyDiscardAndEffect(state: GameState, params: ApplyDiscardPara
   }
 
   // Place discarded to RAM or removed per RAM rule
+  let placedBlockId: string | null = null;
   if (state.rules.ram === "default") {
     let block: RamBlock | undefined;
     if (params.ramBlockId) block = state.ramBlocks.find(b => b.id === params.ramBlockId);
@@ -326,6 +334,7 @@ export function applyDiscardAndEffect(state: GameState, params: ApplyDiscardPara
       state.ramBlocks.push(block);
     }
     block.cards.push(discarded);
+    placedBlockId = block.id;
   } else {
     state.removed.push(discarded);
   }
@@ -399,6 +408,9 @@ export function applyDiscardAndEffect(state: GameState, params: ApplyDiscardPara
   checkAndCaptureRamSequences(state, player);
   ensureRamBlocksIfEmpty(state);
 
+  // one discard per turn
+  state.hasDiscardedThisTurn = true;
+
   return { ok: true, state };
 }
 
@@ -436,11 +448,16 @@ export function applyCardEffect(state: GameState, player: Player, discarded: Car
       break;
     }
     case "load": {
-      // starts a new RAM block with this card (the discarded card)
-      const idx = state.ramBlocks.findIndex(b => b.cards.some(c => c.id === discarded.id));
-      if (idx >= 0) {
-        // Already in a block; do nothing extra
-      } else {
+      // starts a new RAM block with this card (the discarded card) under RAM Default
+      if (state.rules.ram === "default") {
+        // remove from any existing block it was placed into this step
+        for (const b of state.ramBlocks) {
+          const i = b.cards.findIndex(c => c.id === discarded.id);
+          if (i >= 0) {
+            b.cards.splice(i, 1);
+            break;
+          }
+        }
         state.ramBlocks.push({ id: makeId(), cards: [discarded] });
       }
       break;

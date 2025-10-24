@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Switch 2</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 20px; }
+      .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+      .hand, .ram, .vault { display: flex; gap: 8px; }
+      .card { width: 28px; height: 40px; border: 1px solid #999; display: grid; place-items: center; border-radius: 4px; background: #fff; }
+      .you { border: 2px solid #4caf50; padding: 6px; border-radius: 8px; }
+      button { padding: 6px 10px; }
+      .small { font-size: 12px; color: #666; }
+      .block { padding: 4px; border: 1px dashed #aaa; border-radius: 4px; }
+    </style>
+  </head>
+  <body>
+    <h2>Switch 2</h2>
+    <div class="row">
+      <button id="create">Create Room</button>
+      <input id="roomId" placeholder="Room ID" />
+      <button id="join">Join Room</button>
+      <button id="start">Start</button>
+      <button id="end">End Turn</button>
+      <span id="status" class="small"></span>
+      <span id="source" class="small"></span>
+    </div>
+
+    <div id="root"></div>
+
+    <script>
+      const statusEl = document.getElementById('status');
+      const root = document.getElementById('root');
+      const loc = window.location;
+      const wsProtocol = loc.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(wsProtocol + '//' + loc.host);
+      let you = null;
+
+      ws.onopen = () => statusEl.textContent = 'Connected';
+      ws.onclose = () => statusEl.textContent = 'Disconnected';
+      ws.onerror = (e) => statusEl.textContent = 'Error';
+
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'room_created') {
+          document.getElementById('roomId').value = msg.roomId;
+        } else if (msg.type === 'joined') {
+          you = msg.playerId;
+        } else if (msg.type === 'state') {
+          render(msg.state);
+        } else if (msg.type === 'error') {
+          alert(msg.error);
+        }
+      };
+
+      document.getElementById('create').onclick = () => {
+        ws.send(JSON.stringify({ type: 'create_room', name: 'anon' }));
+      };
+      document.getElementById('join').onclick = () => {
+        const roomId = document.getElementById('roomId').value.trim();
+        ws.send(JSON.stringify({ type: 'join_room', roomId, name: 'anon' }));
+      };
+      document.getElementById('start').onclick = () => {
+        ws.send(JSON.stringify({ type: 'start' }));
+      };
+      document.getElementById('end').onclick = () => {
+        ws.send(JSON.stringify({ type: 'end_turn' }));
+      };
+
+      function cardEl(card) {
+        const el = document.createElement('div');
+        el.className = 'card';
+        el.textContent = String(card.bit);
+        return el;
+      }
+
+      function render(state) {
+        root.innerHTML = '';
+        const me = state.players.find(p => p.id === state.you);
+        const others = state.players.filter(p => p.id !== state.you);
+        document.getElementById('source').textContent = `SOURCE: ${state.sourceCount} cards`;
+
+        const youBox = document.createElement('div');
+        youBox.className = 'you';
+        youBox.innerHTML = '<h3>Your Hand</h3>';
+        const hand = document.createElement('div');
+        hand.className = 'hand';
+        me.hand.forEach(c => {
+          const el = cardEl(c);
+          if (c.effect) {
+            el.title = JSON.stringify(c.effect);
+            el.style.background = '#eef';
+          }
+          hand.appendChild(el);
+        });
+        youBox.appendChild(hand);
+
+        const controls = document.createElement('div');
+        controls.className = 'row';
+        const leftDiscard = document.createElement('button');
+        leftDiscard.textContent = 'Discard Left & Draw Right';
+        leftDiscard.onclick = () => {
+          const ramBlockId = pickRamBlock(state);
+          ws.send(JSON.stringify({ type: 'discard', params: { playerId: state.you, discardFrom: 'left', placeDrawn: 'right', ramBlockId } }));
+        };
+        const rightDiscard = document.createElement('button');
+        rightDiscard.textContent = 'Discard Right & Draw Left';
+        rightDiscard.onclick = () => {
+          const ramBlockId = pickRamBlock(state);
+          ws.send(JSON.stringify({ type: 'discard', params: { playerId: state.you, discardFrom: 'right', placeDrawn: 'left', ramBlockId } }));
+        };
+        controls.appendChild(leftDiscard);
+        controls.appendChild(rightDiscard);
+        youBox.appendChild(controls);
+
+        root.appendChild(youBox);
+
+        const ram = document.createElement('div');
+        ram.innerHTML = '<h3>RAM Blocks</h3>';
+        const ramRow = document.createElement('div');
+        ramRow.className = 'row';
+        state.ramBlocks.forEach(b => {
+          const block = document.createElement('div');
+          block.className = 'block ram';
+          b.cards.forEach(c => block.appendChild(cardEl(c)));
+          ramRow.appendChild(block);
+        });
+        ram.appendChild(ramRow);
+        root.appendChild(ram);
+
+        const othersBox = document.createElement('div');
+        othersBox.innerHTML = '<h3>Others</h3>';
+        others.forEach(p => {
+          const box = document.createElement('div');
+          box.className = 'row';
+          box.innerHTML = `<strong>${p.name}</strong>`;
+          const hand = document.createElement('div'); hand.className = 'hand';
+          p.hand.forEach(c => hand.appendChild(cardEl(c)));
+          box.appendChild(hand);
+          othersBox.appendChild(box);
+        });
+        root.appendChild(othersBox);
+      }
+
+      function pickRamBlock(state) {
+        if (!state.ramBlocks.length) return null;
+        if (state.ramBlocks.length === 1) return state.ramBlocks[0].id;
+        const choice = prompt('RAM block index (0..' + (state.ramBlocks.length - 1) + '):', '0');
+        const idx = Number(choice);
+        if (Number.isFinite(idx) && idx >= 0 && idx < state.ramBlocks.length) return state.ramBlocks[idx].id;
+        return state.ramBlocks[0].id;
+      }
+    </script>
+  </body>
+</html>
+
